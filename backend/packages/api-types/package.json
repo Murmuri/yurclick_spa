@@ -1,0 +1,26 @@
+{
+  "name": "@yurclick/api-types",
+  "version": "1.0.0",
+  "description": "Общие типы, интерфейсы и контракты HTTP API сервиса заказов (orders)",
+  "license": "UNLICENSED",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "clean": "rm -rf dist"
+  },
+  "keywords": [
+    "yurclick",
+    "orders",
+    "api",
+    "types"
+  ],
+  "publishConfig": {
+    "access": "restricted"
+  }
+}

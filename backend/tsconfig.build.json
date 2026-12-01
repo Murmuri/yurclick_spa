@@ -1,0 +1,9 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    // `deleteOutDir` в nest-cli.json удаляет dist, а incremental-сборка после этого
+    // считала файлы неизменными и эмитила только правки — dist оставался неполным.
+    "incremental": false
+  },
+  "exclude": ["node_modules", "dist", "packages", "src/**/*.spec.ts"]
+}

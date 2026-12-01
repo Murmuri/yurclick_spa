@@ -1,0 +1,66 @@
+name: yurclick-backend
+
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: yurclick-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: orders
+      POSTGRES_DB: orders
+    ports:
+      - '${DB_PORT:-5433}:5432'
+    volumes:
+      - orders-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U orders -d orders']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+    container_name: yurclick-api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_USER: orders
+      DB_PASSWORD: orders
+      DB_NAME: orders
+      DB_SYNCHRONIZE: 'true'
+      # Миграции применяются при старте — так демо проверяет и путь обновления схемы
+      DB_MIGRATIONS_RUN: 'true'
+      # Демо-заголовки X-Debug-Delay / X-Debug-Fail для воспроизведения гонки ответов
+      ENABLE_DEBUG_TOOLS: 'true'
+      # Список Origin для CORS (через запятую). Пусто — демо-режим: любой Origin.
+      CORS_ORIGINS: ${CORS_ORIGINS:-}
+    ports:
+      - '${API_PORT:-3000}:3000'
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3000/orders').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+volumes:
+  orders-db-data:
+    name: yurclick-orders-db
+
+networks:
+  default:
+    # Общая сеть с фронтендом: фронтенд обращается к API по имени сервиса api
+    name: yurclick

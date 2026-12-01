@@ -1,0 +1,28 @@
+name: yurclick-frontend
+
+services:
+  web:
+    build:
+      context: .
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+    image: yurclick-frontend:local
+    container_name: yurclick-frontend
+    restart: unless-stopped
+    environment:
+      # Backend поднимается своим compose-файлом в той же сети yurclick.
+      # Если API запущен локально (npm run start:dev), укажите http://host.docker.internal:3000
+      API_UPSTREAM: ${API_UPSTREAM:-http://api:3000}
+    ports:
+      - '${WEB_PORT:-8080}:80'
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/healthz']
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+networks:
+  default:
+    # Общая сеть с backend: контейнеры находят друг друга по именам сервисов
+    name: yurclick

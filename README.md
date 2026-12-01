@@ -47,33 +47,6 @@ allocated`), задайте свободный порт: `WEB_PORT=8090 docker c
 это закешированная браузером страница: обновите вкладку с очисткой кеша (Cmd/Ctrl+Shift+R).
 Дальше этого не случится: `index.html` теперь отдаётся с `Cache-Control: no-cache`.
 
-### Локальная разработка
-
-```bash
-npm install
-cp .env.example .env       # необязательно: значения по умолчанию подходят
-npm run dev                # http://localhost:5173, /api проксируется на localhost:3000
-```
-
-Backend должен быть поднят (Docker или `npm run start:dev` в соседнем репозитории).
-
-### Скрипты
-
-| Команда                | Назначение                                                   |
-| ---------------------- | ------------------------------------------------------------ |
-| `npm run dev`          | dev-сервер Vite с прокси `/api` → `VITE_PROXY_TARGET`        |
-| `npm run build`        | проверка типов + production-сборка в `dist/`                 |
-| `npm run preview`      | локальный просмотр собранного бандла                         |
-| `npm run typecheck`    | только `tsc --noEmit`                                        |
-| `npm run lint`         | ESLint (flat config, проверка типов через typescript-eslint) |
-| `npm run lint:fix`     | ESLint с автоисправлением                                    |
-| `npm run format`       | Prettier: форматирование всех файлов пакета                  |
-| `npm run format:check` | Prettier: проверка формата без изменений (есть в `check`)    |
-| `npm test`             | тесты Vitest (один прогон)                                   |
-| `npm run test:watch`   | тесты в watch-режиме                                         |
-| `npm run test:e2e`     | Smoke-e2e в Chrome (puppeteer-core, `E2E_BASE_URL`)          |
-| `npm run check`        | format:check + lint + typecheck + unit-тесты (перед пушем)   |
-
 ## Контракт API
 
 Типы, метки статусов, правила разбора/сериализации параметров и пагинация живут в общем пакете
@@ -159,115 +132,18 @@ window.__ordersDebug.setStatusUpdateFailure(true);
 
 Очистка: `window.__ordersDebug.clearRules()` и `setStatusUpdateFailure(false)`.
 
-## Тесты
+## Как проверить руками в браузере нигативные кейсы
 
-```bash
-npm test
-```
+Демо-ручки (`window.__ordersDebug`) работают в собранном образе, backend понимает `X-Debug-Delay` / `X-Debug-Fail`.
 
-33 теста:
+**Загрузка.**
+Console → `window.__ordersDebug.setRules([{ q: '', delayMs: 3000 }]); location.reload();` `q: ''` — это запрос без поиска (первая загрузка). Видно скелетон и «Загружаем заказы…», через 3 с — таблица.
 
-- `src/pages/OrdersPage.test.tsx` — скелетон и сводка, игнорирование запоздавшего (в том числе
-  ошибочного) ответа, состояние из URL, переход по страницам пагинации, навигация кнопками истории,
-  успешная смена статуса с переходом на предыдущую страницу, отказ API с откатом и повтором,
-  оптимистичное обновление статуса до ответа сервера, откат оптимистичного значения при отказе API,
-  конфликт версий (`409`) с перезапросом списка и без кнопки «Повторить»,
-  блокировка строки на время сохранения, ошибка первой загрузки с повтором, пустой результат
-  со сбросом фильтров, проход до смены статуса с клавиатуры;
-- `src/api/orders.test.ts` — сборка пути запроса, заголовки демо-сценария, `PATCH` со статусом и версией;
-- `src/api/http.test.ts` — нормализация ошибок NestJS, недоступная сеть, отмена, `204`;
-- `src/components/AppErrorBoundary.test.tsx` — сообщение вместо белого экрана при падении рендера;
-- `src/api/debugDelay.test.ts` — правила демо-сценариев и их хранение.
+**Пустой результат.** `window.__ordersDebug.clearRules();` затем в поиск ввести `zzz` → «Заказы не найдены», в сводке «Ничего не найдено», кнопка «Сбросить фильтры» возвращает полный список.
 
-## E2E smoke в реальном браузере (puppeteer-core)
+**Ошибка и повтор.** Console → `window.__ordersDebug.setRules([{ q: 'анна', fail: true }]);` затем открыть `http://localhost:8080/?q=анна&sort=asc&page=1`. Появится Alert «Не удалось загрузить заказы» + «Повторить»; в DevTools → Network видно `GET /api/orders?q=анна&sort=asc&page=1` → **503**. Теперь `window.__ordersDebug.clearRules()` (иначе правило снова уронит тот же `q`) и нажать «Повторить»: запрос уходит **с тем же URL**, отвечает 200, alert исчезает, таблица загружается, адрес страницы не меняется.
 
-`npm run test:e2e` запускает headless Chrome, установленный в системе (puppeteer-core браузер
-не скачивает), против уже запущенного стека — по умолчанию `http://localhost:8080`
-(nginx + `/api` → backend):
-
-```bash
-cd ../backend && docker compose up -d --build
-cd ../frontend && docker compose up -d --build
-cd ../frontend && npm run test:e2e
-
-# другой адрес/порт, другое число демо-заказов и явный путь к Chrome
-E2E_BASE_URL=http://localhost:8090 E2E_TOTAL=25 npm run test:e2e
-E2E_CHROME_PATH="/usr/bin/google-chrome" npm run test:e2e
-```
-
-Сценарий намеренно короткий (`e2e/orders.e2e.mjs`): он проверяет только то, чего не может jsdom,
-и не дублирует юнит-тесты.
-
-- SPA открывается через nginx: `h1`, таблица и сводка «Показано 1–8 из 25»;
-- round-trip смены статуса: выбор в MUI-меню меняет статус в строке, а затем то же значение
-  подтверждается запросом `GET /api/orders` — то есть PATCH реально прошёл через nginx в backend;
-- клавиатура: меню открывается по `Enter` и закрывается по `Escape`;
-- мобильный вьюпорт 390×844: таблица заменяется карточками, горизонтальной прокрутки нет —
-  реальный layout и медиазапросы `useMediaQuery`, которых нет в jsdom (поэтому `OrdersCards`
-  в юнит-тестах не рендерится: заглушка `matchMedia` всегда возвращает `false`);
-- в конце e2e возвращает заказ в исходный статус, чтобы демо-данные оставались предсказуемыми.
-
-Поведение списка, фильтров, сортировки, пагинации, оптимистичного обновления и откатов покрыто
-юнит-тестами (`npm test`), поэтому в e2e эти сценарии не повторяются.
-
-Chrome ищется по типовым путям установки (macOS, Linux, Windows); нестандартный путь задаётся
-переменной `E2E_CHROME_PATH`. Скрипт не входит в Docker-образ (папка `e2e/` не копируется
-в контекст сборки), а `puppeteer-core` не скачивает Chromium, поэтому `npm ci` остаётся быстрым.
-
-## Линтер
-
-ESLint 10 в flat-конфиге (`eslint.config.js`):
-
-- `typescript-eslint` в режиме `recommendedTypeChecked` (проверка типов через `projectService`) —
-  включая `no-floating-promises` и `consistent-type-imports`;
-- `eslint-plugin-react-hooks` (`rules-of-hooks`, `exhaustive-deps`) и
-  `eslint-plugin-react-refresh` (корректность HMR-экспортов);
-- для тестов ослаблены правила про `any` в моках, для `*.js`/`*.mjs` (конфиги и e2e) — только
-  базовый набор без проверки типов.
-
-`npm run lint` проходит без ошибок и предупреждений; вместе с типами и тестами его запускает
-`npm run check`.
-
-## Форматирование (Prettier)
-
-Форматирование вынесено из ESLint в Prettier 3: правила, конфликтующие с ним, отключает
-`eslint-config-prettier` (подключён последним в `eslint.config.js`), поэтому `npm run lint:fix`
-и `npm run format` не спорят друг с другом.
-
-- Конфиг один на оба пакета — `.prettierrc.json` в корне репозитория: ширина строки 120,
-  одинарные кавычки, точки с запятой, висячие запятые, отступ 2 пробела, переводы строк LF.
-- `.prettierignore` лежит в каждом пакете: не форматируются `node_modules`, `dist`, `coverage`,
-  `vendor` и `package-lock.json`.
-- `npm run format` — переформатировать пакет, `npm run format:check` — только проверить формат
-  (эта проверка входит в `npm run check`, поэтому расхождение в форматировании ломает проверку).
-- В VS Code Prettier выбран форматтером по умолчанию с `formatOnSave` (`.vscode/settings.json`),
-  так что обычное сохранение файла сразу даёт формат проекта.
-
-## Доступность и адаптивность
-
-- Семантика: `<main>`, `<h1>`, таблица с `aria-label` и `scope="row"` у номеров заказов,
-  карточки на узких экранах (`theme.breakpoints.down('md')`), а не горизонтальный скролл таблицы.
-- Skip-link «Перейти к списку заказов», видимые обводки фокуса, сводка списка в
-  `role="status"` с `aria-live="polite"`, ошибки в `role="alert"`.
-- Кнопка смены статуса открывает меню по `Enter`/`Space`, `Esc` закрывает меню и возвращает фокус;
-  на время сохранения она помечается `aria-disabled` (а не `disabled`), чтобы фокус не терялся.
-- Проверено в headless Chrome: 390×900 (эмуляция мобильного вьюпорта — карточки, тулбар в колонку,
-  горизонтального переполнения нет) и 1280×900 (таблица, тулбар в строку); порядок Tab
-  (skip-link → поиск → статус → сортировка → первая кнопка смены статуса), Enter/Esc в меню.
-
-## Структура
-
-```
-src/
-  api/          http.ts (fetch + ApiError), orders.ts (запросы), debugDelay.ts (демо-сценарии)
-  hooks/        useOrdersListParams (URL), useOrdersQuery (гонки), useOrderStatusUpdates (PATCH)
-  components/   тулбар, таблица, карточки, статус-чип, меню смены статуса, пагинация, состояния,
-                AppErrorBoundary (страховка от падения рендера)
-  pages/        OrdersPage — сборка экрана и все состояния загрузки
-  theme.ts      тема MUI, обводки фокуса, стили skip-link
-e2e/            orders.e2e.mjs — smoke-сценарий в Chrome (puppeteer-core)
-nginx/          default.conf.template (прокси /api, SPA-fallback), security-headers.conf
-```
+**Ошибка при обновлении (данные на экране).** Загрузить список → `window.__ordersDebug.setRules([{ q: '', fail: true }])` → нажать «Сбросить фильтры» или перейти на страницу 2: сверху появится «Не удалось обновить список» + «Повторить», а таблица с прежними данными останется.
 
 ## Решения и компромиссы
 
